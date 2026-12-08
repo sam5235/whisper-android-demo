@@ -61,7 +61,8 @@ class WhisperModelDeviceTest {
     val cached = WhisperModel(dir, cache, "base", melFilters())
     cached.close()
     Log.i("WhisperModelDeviceTest", "load ms first=${first.loadMillis} cached=${cached.loadMillis}")
-    assertTrue(File(cache, "base-encoder.opt.onnx").exists())
+    val saved = WhisperModel.optimizedName(File(dir, "encoder_model_quantized.onnx"), "base")
+    assertTrue("missing $saved in ${cache.list()?.toList()}", File(cache, saved).exists())
   }
 
   @Test fun silenceGivesNoSegmentsOnDevice() {
