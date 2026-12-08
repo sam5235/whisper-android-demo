@@ -1,0 +1,39 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.whispertranscriber'
+version = '0.1.0'
+
+android {
+  namespace "expo.modules.whispertranscriber"
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.0"
+  }
+  lintOptions {
+    abortOnError false
+  }
+}
+
+dependencies {
+  implementation "com.microsoft.onnxruntime:onnxruntime-android:1.32.0"
+  implementation "com.github.wendykierp:JTransforms:3.1"
+
+  testImplementation "junit:junit:4.13.2"
+  testImplementation "org.json:json:20240303"
+  testImplementation "com.microsoft.onnxruntime:onnxruntime:1.32.0"
+
+  androidTestImplementation "androidx.test.ext:junit:1.2.1"
+  androidTestImplementation "androidx.test:runner:1.6.2"
+}
+
+android {
+  defaultConfig {
+    testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+  }
+  testOptions {
+    unitTests.returnDefaultValues = true
+  }
+}
