@@ -2,8 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { FlatList, Pressable, Text, View } from 'react-native';
 import WhisperTranscriber, { Segment } from '../modules/whisper-transcriber';
 import { colors } from './theme';
-
-const PAGE = 50;
+import { PAGE } from './transcript';
 
 function clock(us: number) {
   const s = Math.floor(us / 1e6);

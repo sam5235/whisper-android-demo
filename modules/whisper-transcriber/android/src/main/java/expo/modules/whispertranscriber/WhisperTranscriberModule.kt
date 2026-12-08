@@ -46,11 +46,13 @@ class WhisperTranscriberModule : Module() {
       prefs.modelId = modelId
       prefs.userStopped = false
       TranscriptionService.start(context)
+      Unit // startForegroundService returns a ComponentName, which Expo can't send to JS
     }
 
     AsyncFunction("stop") {
       JobPrefs(context).userStopped = true
       TranscriptionService.stop(context)
+      Unit
     }
 
     AsyncFunction("getStatus") {

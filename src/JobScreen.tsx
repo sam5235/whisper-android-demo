@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, PermissionsAndroid, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ModelId } from '../modules/whisper-transcriber';
 import { MemoryChart } from './MemoryChart';
 import { ensureModel, pickBook } from './models';
 import { resumeInfo } from './resume';
+import { needsTranscriptRefresh } from './transcript';
 import { colors } from './theme';
 import { TranscriptList } from './TranscriptList';
 import { useJob } from './useJob';
@@ -24,6 +25,13 @@ export function JobScreen() {
     }
   }, []);
   useEffect(() => { if (!busy) setRefreshKey((k) => k + 1); }, [busy]);
+  // Show the first lines as they arrive, not only after the job stops.
+  const count = job.status?.segmentCount ?? 0;
+  const shownCount = useRef(0);
+  useEffect(() => {
+    if (needsTranscriptRefresh(shownCount.current, count)) setRefreshKey((k) => k + 1);
+    shownCount.current = count;
+  }, [count]);
   // Show the saved job's model, so Resume really resumes it.
   const savedModel = job.status?.modelId;
   useEffect(() => { if (savedModel) setModel(savedModel); }, [savedModel]);
@@ -46,9 +54,14 @@ export function JobScreen() {
     setDownload('Checking model…');
     try {
       await ensureModel(model, (f, name) => setDownload(f >= 1 ? null : `Downloading ${name}: ${(f * 100).toFixed(0)}%`));
-      await job.start(fileUri, model, discard);
     } catch (e) {
       setDownload(`Download failed: ${String(e)}`);
+      return;
+    }
+    try {
+      await job.start(fileUri, model, discard);
+    } catch (e) {
+      setDownload(`Couldn't start: ${String(e)}`);
     }
   }
 
