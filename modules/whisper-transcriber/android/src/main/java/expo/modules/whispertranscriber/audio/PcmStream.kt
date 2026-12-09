@@ -8,6 +8,7 @@ import android.media.MediaFormat
 import android.net.Uri
 import expo.modules.whispertranscriber.AudioSource
 import java.io.Closeable
+import java.io.IOException
 import java.nio.ByteOrder
 
 /**
@@ -16,7 +17,8 @@ import java.nio.ByteOrder
  */
 class PcmStream(context: Context, uri: Uri) : AudioSource, Closeable {
   private val extractor = MediaExtractor()
-  private val codec: MediaCodec
+  private val format: MediaFormat
+  private var codec: MediaCodec
   private var inRate: Int
   private var channels: Int
   private var pcmFloat = false
@@ -29,6 +31,9 @@ class PcmStream(context: Context, uri: Uri) : AudioSource, Closeable {
   private var inputDone = false
   private var outputDone = false
   private var discardUntilUs = -1L
+  /** End of the last audio the decoder gave us: where to restart a wedged decoder. */
+  private var decodedUntilUs = 0L
+  private val watch = StallWatch(STALL_MS)
 
   init {
     extractor.setDataSource(context, uri, null)
@@ -36,24 +41,44 @@ class PcmStream(context: Context, uri: Uri) : AudioSource, Closeable {
       extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
     } ?: throw IllegalArgumentException("no audio track in $uri")
     extractor.selectTrack(track)
-    val format = extractor.getTrackFormat(track)
+    format = extractor.getTrackFormat(track)
     inRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
     channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
     durationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) else -1L
-    codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
-    codec.configure(format, null, null, 0)
-    codec.start()
+    codec = newCodec()
     resampler = Resampler(inRate)
   }
+
+  private fun newCodec(): MediaCodec =
+    MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!).apply {
+      configure(format, null, null, 0)
+      start()
+    }
 
   override fun seekTo(us: Long) {
     extractor.seekTo(us, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
     codec.flush()
-    resampler.reset()
     ready.clear()
+    restartAt(us)
+  }
+
+  /** Replace a decoder that stopped answering and carry on from the last audio it produced. */
+  private fun rebuildCodec() {
+    if (watch.strikes > MAX_REBUILDS) throw IOException("Audio decoder stopped responding")
+    runCatching { codec.stop() }
+    runCatching { codec.release() }
+    codec = newCodec()
+    extractor.seekTo(decodedUntilUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+    restartAt(decodedUntilUs) // keep `ready`: it is audio from before the stall
+  }
+
+  private fun restartAt(us: Long) {
+    resampler.reset()
     inputDone = false
     outputDone = false
     discardUntilUs = us
+    decodedUntilUs = us
+    watch.restartClock()
   }
 
   override fun read(dest: FloatArray, off: Int, len: Int): Int {
@@ -81,6 +106,8 @@ class PcmStream(context: Context, uri: Uri) : AudioSource, Closeable {
       }
     }
     val outIdx = codec.dequeueOutputBuffer(info, 10_000)
+    if (outIdx >= 0 || outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) watch.progressed()
+    else if (watch.stalled()) { rebuildCodec(); return }
     when {
       outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
         val f = codec.outputFormat
@@ -115,11 +142,17 @@ class PcmStream(context: Context, uri: Uri) : AudioSource, Closeable {
             if (fr >= skip) mono[count++] = sum / channels
           }
           if (count > 0) resampler.process(mono, count, ready)
+          decodedUntilUs = maxOf(decodedUntilUs, info.presentationTimeUs + frames * 1_000_000L / inRate)
         }
         codec.releaseOutputBuffer(outIdx, false)
         if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
       }
     }
+  }
+
+  private companion object {
+    const val STALL_MS = 10_000L
+    const val MAX_REBUILDS = 3
   }
 
   override fun close() {
