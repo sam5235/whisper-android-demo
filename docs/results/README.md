@@ -11,4 +11,12 @@ Every number in the main README comes from a file here. Each run records the dev
 
 ## Book
 
-Not chosen yet. Use an English LibriVox recording of 10 hours or more, and record its title and zip URL here.
+*Pride and Prejudice* by Jane Austen, LibriVox solo reading by Annie Coleman, 13.42 h:
+
+```bash
+scripts/fetch-audiobook.sh 'https://archive.org/compress/solo_pride_librivox/formats=64KBPS%20MP3&file=/solo_pride_librivox.zip' pride-solo
+```
+
+## Runs
+
+- [Emulator, 4 GB, Pride and Prejudice](emulator-4gb-pride.md): memory flat (+4 MB), resume with no lost text, and a decoder hang found and fixed. Book not finished yet.
