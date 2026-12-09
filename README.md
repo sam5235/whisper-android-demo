@@ -1,20 +1,39 @@
-# Whisper on a 4 GB Android phone
+![Long audiobooks in 4 GB of RAM: Whisper on Android](docs/images/hero.png)
 
-A React Native + Expo app that transcribes a full audiobook on the phone with OpenAI's Whisper model, running through ONNX Runtime from a Kotlin module. It works through the book 30 seconds at a time, so memory doesn't grow with the length of the book, and it saves progress after every window, so it picks up where it left off when Android kills it.
+# Whisper on Android, for long audiobooks
 
-No cloud. The only network use is downloading the public model files on first run.
+A React Native + Expo app that transcribes audiobooks on the device with OpenAI's Whisper model, running through ONNX Runtime from a Kotlin module.
 
-## Results
+- **Memory doesn't grow with the book.** It works through the audio 30 seconds at a time, in one reused buffer.
+- **It survives being killed.** Progress is saved after every window, and the app picks up where it left off.
+- **Nothing leaves the device.** The only network use is downloading the public model files on first run.
 
-| Device | RAM | Book | Finished | Memory drift | Kills survived | Speed (RTF) | Model load (first / cached) | Words vs desktop Whisper |
-|---|---|---|---|---|---|---|---|---|
-| 4 GB phone | 4 GB | — | not yet measured | — | — | — | — | — |
-| Pixel 8 Pro | 12 GB | — | not yet measured | — | — | — | — | — |
-| [Emulator, 4 GB](docs/results/emulator-4gb-pride.md) (not a phone) | 4 GB | Pride and Prejudice, 13.4 h | 4.2 h so far | [+4 MB over 2.1 h](docs/results/emulator-4gb-pride.md) | 1 resume (reinstall + reboot); kill test not run | host-bound, see report | 1.8 s / — | — |
+> **Status:** tested on an Android emulator with 4 GB of RAM, not on a real phone yet. The full 13.4-hour test book is still in progress.
 
-Every number in this table will link to a file in [`docs/results/`](docs/results/). Memory drift is the median memory in the last hour minus the median from 15 minutes to 1 h 15 min (skipping model load). The goal is under 50 MB. RTF (real-time factor) is processing time divided by audio time, so below 1.0 is faster than real time.
+## Force-stopped mid-book, then resumed
 
-Checked so far, on a Mac with desktop ONNX Runtime (same Java API, same model files): the Kotlin audio features match official Whisper to within 0.002; "the quick brown fox jumps over the lazy dog" transcribes correctly; a silent window gives no text; and loading from the cached optimized model takes 147 ms against 653 ms the first time. See [`docs/results/model-load.md`](docs/results/model-load.md).
+![The app is force-stopped at 4.95 hours into a book, reopened, and carries on from 4.95 hours](docs/images/resume.gif)
+
+One take, in real time. The saved transcript was unchanged after the restart, and the next line started exactly where the last one ended.
+
+## Results so far
+
+Emulator with 4 GB of RAM, Whisper base, debug build, *Pride and Prejudice* (13.42 h). [Full report and raw logs](docs/results/emulator-4gb-pride.md).
+
+| | |
+|---|---|
+| Book transcribed | 6.25 of 13.42 h, still in progress |
+| Memory growth | +4 MB over the first 4.1 h of audio (goal: under 50 MB) |
+| Memory in use | median 682 MB in the first run, 739 MB after the latest restart; highest reading 781 MB |
+| Resumes checked | 2 (one reinstall and reboot, one force stop), no lost or repeated text |
+| Model load | 1.8 s |
+| Speed | varies with the Mac running the emulator, so not a useful number yet |
+
+![Memory stays level at about 680 MB over the first 4.1 hours of audio](docs/results/emulator-4gb-pride-part1.png)
+
+Not measured yet: a full book, repeated random kills, a real 4 GB phone, a release build, and word accuracy against desktop Whisper.
+
+Also checked, on a Mac with desktop ONNX Runtime and the same model files: the Kotlin audio features match official Whisper to within 0.002, and loading the cached optimized model takes 147 ms against 653 ms the first time. See [`model-load.md`](docs/results/model-load.md).
 
 ## How it works
 
@@ -38,12 +57,13 @@ Stop / resume ────── stop() ────────▶ │ 4. Whisp
 - **ONNX Runtime settings.** Sessions are created once and reused. The CPU memory pool is off, because it grows and doesn't shrink. Memory patterns are off. XNNPACK is used on the CPU. On first load the optimized model is saved to disk, and later loads use that file, which avoids optimizing on the phone each time (a common cause of slow or hanging setup).
 - **Android 15's 6-hour limit.** On Android 15 and later, foreground services of type `mediaProcessing` and `dataSync` get about 6 hours a day. A 10+ hour book will hit that limit, so the service stops cleanly when Android says time's up, and the next start resumes. Resuming is how a long book finishes, not an edge case.
 - **Decoding follows openai-whisper.** Timestamp rules, non-speech token suppression (so silence doesn't become `[BLANK_AUDIO]`), and the no-speech skip (no-speech probability above 0.6 *and* average log-probability below −1) match the reference implementation. A sentence cut off at the end of a 30 s window is dropped, and the next window starts at the last finished segment, so nothing is cut in half.
+- **A stuck decoder doesn't hang the job.** In testing, Android's audio decoder once stopped responding and the app waited forever. Now, after 10 seconds with no audio, it replaces the decoder and continues from the last audio it read. The stall detection is unit-tested; the replacement hasn't yet been triggered by a real hang.
 - **Resume, but not forever.** After a kill the app resumes by itself. If the job fails three times in a row without finishing a window, it stops retrying and shows the error. Starting with a different book or model asks before replacing the saved transcript.
 - **Only small things cross the bridge.** JavaScript gets progress events and reads the transcript 50 lines at a time from disk. The memory graph keeps the last 240 samples (2 hours).
 
 ## Reproduce
 
-Needs Android Studio (SDK), Node, Python 3, `ffmpeg`, and a phone with USB debugging on.
+Needs Android Studio (SDK), Node, Python 3, `ffmpeg`, and an Android phone with USB debugging on, or an emulator.
 
 ```bash
 npm install
@@ -66,7 +86,7 @@ scripts/.venv/bin/python scripts/accuracy.py <book.m4a> <app.jsonl> <start_s> <e
 Tests:
 
 ```bash
-cd android && ./gradlew :whisper-transcriber:testDebugUnitTest            # JVM: 57 tests, incl. the real model
+cd android && ./gradlew :whisper-transcriber:testDebugUnitTest            # JVM: 62 tests, incl. the real model
 cd android && ./gradlew :whisper-transcriber:connectedDebugAndroidTest    # on a phone
 npx jest
 scripts/.venv/bin/python scripts/test_check_transcript.py
@@ -76,11 +96,14 @@ scripts/.venv/bin/python scripts/test_plot_memory.py
 ## Notes
 
 - Android only.
+- The RTF (real-time factor) shown in the app is processing time divided by audio time, so below 1.0 is faster than real time. It doesn't yet include the time spent decoding audio.
 - The debug APK is large (about 300 MB) because it carries every CPU type and the debug React Native runtime. A release build for one architecture is much smaller.
 - Model: [`onnx-community/whisper-base`](https://huggingface.co/onnx-community/whisper-base) (int8 encoder and merged decoder), MIT licence. Tiny is available as a switch in the app.
 
 ## What's next
 
+- Finish the full book, then run repeated random kills.
+- The same test on a real 4 GB phone.
 - Tiny vs base: speed against accuracy on a 4 GB phone.
 - NNAPI vs XNNPACK, measured.
 - A whisper.cpp version of the model step, for comparison.
