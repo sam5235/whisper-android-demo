@@ -10,7 +10,7 @@ No cloud. The only network use is downloading the public model files on first ru
 |---|---|---|---|---|---|---|---|---|
 | 4 GB phone | 4 GB | — | not yet measured | — | — | — | — | — |
 | Pixel 8 Pro | 12 GB | — | not yet measured | — | — | — | — | — |
-| [Emulator, 4 GB](docs/results/emulator-4gb-pride.md) (not a phone) | 4 GB | Pride and Prejudice, 13.4 h | 4.2 h so far | [+4 MB over 2.1 h](docs/results/emulator-4gb-pride.md) | 2 (reinstall, reboot) | host-bound, see report | 1.8 s / — | — |
+| [Emulator, 4 GB](docs/results/emulator-4gb-pride.md) (not a phone) | 4 GB | Pride and Prejudice, 13.4 h | 4.2 h so far | [+4 MB over 2.1 h](docs/results/emulator-4gb-pride.md) | 1 resume (reinstall + reboot); kill test not run | host-bound, see report | 1.8 s / — | — |
 
 Every number in this table will link to a file in [`docs/results/`](docs/results/). Memory drift is the median memory in the last hour minus the median from 15 minutes to 1 h 15 min (skipping model load). The goal is under 50 MB. RTF (real-time factor) is processing time divided by audio time, so below 1.0 is faster than real time.
 
