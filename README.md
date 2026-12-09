@@ -22,10 +22,10 @@ Emulator with 4 GB of RAM, Whisper base, debug build, *Pride and Prejudice* (13.
 
 | | |
 |---|---|
-| Book transcribed | 6.25 of 13.42 h, still in progress |
+| Book transcribed | 6.26 of 13.42 h, still in progress |
 | Memory growth | +4 MB over the first 4.1 h of audio (goal: under 50 MB) |
 | Memory in use | median 682 MB in the first run, 739 MB after the latest restart; highest reading 781 MB |
-| Resumes checked | 2 (one reinstall and reboot, one force stop), no lost or repeated text |
+| Resumes checked | 3 (a force stop, and two restarts after a decoder failure), no lost or repeated text |
 | Model load | 1.8 s |
 | Speed | varies with the Mac running the emulator, so not a useful number yet |
 
@@ -57,7 +57,7 @@ Stop / resume ────── stop() ────────▶ │ 4. Whisp
 - **ONNX Runtime settings.** Sessions are created once and reused. The CPU memory pool is off, because it grows and doesn't shrink. Memory patterns are off. XNNPACK is used on the CPU. On first load the optimized model is saved to disk, and later loads use that file, which avoids optimizing on the phone each time (a common cause of slow or hanging setup).
 - **Android 15's 6-hour limit.** On Android 15 and later, foreground services of type `mediaProcessing` and `dataSync` get about 6 hours a day. A 10+ hour book will hit that limit, so the service stops cleanly when Android says time's up, and the next start resumes. Resuming is how a long book finishes, not an edge case.
 - **Decoding follows openai-whisper.** Timestamp rules, non-speech token suppression (so silence doesn't become `[BLANK_AUDIO]`), and the no-speech skip (no-speech probability above 0.6 *and* average log-probability below −1) match the reference implementation. A sentence cut off at the end of a 30 s window is dropped, and the next window starts at the last finished segment, so nothing is cut in half.
-- **A stuck decoder doesn't hang the job.** In testing, Android's audio decoder once stopped responding and the app waited forever. Now, after 10 seconds with no audio, it replaces the decoder and continues from the last audio it read. The stall detection is unit-tested; the replacement hasn't yet been triggered by a real hang.
+- **A stuck decoder doesn't hang the job.** In testing, Android's audio decoder broke twice: once it went silent and the app waited forever, and once it threw an error that stopped the job. Now the app replaces the decoder after an error, or after 10 seconds with no audio, and continues from the last audio it read. After more than three failures in a row with no new audio, it stops with the progress saved. The failure counting is unit-tested; the replacement hasn't yet been triggered by a real failure.
 - **Resume, but not forever.** After a kill the app resumes by itself. If the job fails three times in a row without finishing a window, it stops retrying and shows the error. Starting with a different book or model asks before replacing the saved transcript.
 - **Only small things cross the bridge.** JavaScript gets progress events and reads the transcript 50 lines at a time from disk. The memory graph keeps the last 240 samples (2 hours).
 
@@ -86,7 +86,7 @@ scripts/.venv/bin/python scripts/accuracy.py <book.m4a> <app.jsonl> <start_s> <e
 Tests:
 
 ```bash
-cd android && ./gradlew :whisper-transcriber:testDebugUnitTest            # JVM: 62 tests, incl. the real model
+cd android && ./gradlew :whisper-transcriber:testDebugUnitTest            # JVM: 64 tests, incl. the real model
 cd android && ./gradlew :whisper-transcriber:connectedDebugAndroidTest    # on a phone
 npx jest
 scripts/.venv/bin/python scripts/test_check_transcript.py

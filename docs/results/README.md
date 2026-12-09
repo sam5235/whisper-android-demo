@@ -19,4 +19,4 @@ scripts/fetch-audiobook.sh 'https://archive.org/compress/solo_pride_librivox/for
 
 ## Runs
 
-- [Emulator, 4 GB, Pride and Prejudice](emulator-4gb-pride.md): +4 MB over the first 4.1 h, two resumes with no lost text, and a decoder hang found, with recovery added. Book not finished yet.
+- [Emulator, 4 GB, Pride and Prejudice](emulator-4gb-pride.md): +4 MB over the first 4.1 h, three resumes with no lost text, and two decoder failures found, with recovery added. Book not finished yet.

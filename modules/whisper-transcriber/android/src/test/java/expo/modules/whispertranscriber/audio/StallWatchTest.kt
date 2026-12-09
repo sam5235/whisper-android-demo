@@ -48,4 +48,20 @@ class StallWatchTest {
     assertFalse(watch.stalled())
     assertEquals(1, watch.strikes)
   }
+
+  @Test fun anErrorIsAStrikeThatOnlyNewAudioClears() {
+    watch.failed()
+    watch.failed()
+    watch.restartClock() // output, but nothing past the point that failed
+    assertEquals(2, watch.strikes)
+    watch.progressed()
+    assertEquals(0, watch.strikes)
+  }
+
+  @Test fun anErrorRestartsTheClock() {
+    now = 9_000
+    watch.failed()
+    now = 18_000
+    assertFalse(watch.stalled())
+  }
 }

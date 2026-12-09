@@ -6,6 +6,7 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
+import android.util.Log
 import expo.modules.whispertranscriber.AudioSource
 import java.io.Closeable
 import java.io.IOException
@@ -57,17 +58,22 @@ class PcmStream(context: Context, uri: Uri) : AudioSource, Closeable {
 
   override fun seekTo(us: Long) {
     extractor.seekTo(us, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
-    codec.flush()
+    if (runCatching { codec.flush() }.isFailure) replaceCodec() // the old one is already broken
     ready.clear()
     restartAt(us)
   }
 
-  /** Replace a decoder that stopped answering and carry on from the last audio it produced. */
-  private fun rebuildCodec() {
-    if (watch.strikes > MAX_REBUILDS) throw IOException("Audio decoder stopped responding")
+  private fun replaceCodec() {
     runCatching { codec.stop() }
     runCatching { codec.release() }
     codec = newCodec()
+  }
+
+  /** Replace a decoder that stalled or threw and carry on from the last audio it produced. */
+  private fun rebuildCodec(cause: Throwable? = null) {
+    Log.w("PcmStream", "replacing audio decoder at ${decodedUntilUs / 1000} ms, strike ${watch.strikes}", cause)
+    if (watch.strikes > MAX_REBUILDS) throw IOException("Audio decoder stopped working", cause)
+    replaceCodec()
     extractor.seekTo(decodedUntilUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
     restartAt(decodedUntilUs) // keep `ready`: it is audio from before the stall
   }
@@ -82,7 +88,14 @@ class PcmStream(context: Context, uri: Uri) : AudioSource, Closeable {
   }
 
   override fun read(dest: FloatArray, off: Int, len: Int): Int {
-    while (ready.size < len && !outputDone) decodeStep()
+    while (ready.size < len && !outputDone) {
+      try {
+        decodeStep()
+      } catch (e: IllegalStateException) { // includes MediaCodec.CodecException
+        watch.failed()
+        rebuildCodec(e)
+      }
+    }
     if (ready.size == 0 && outputDone) return -1
     val n = minOf(len, ready.size)
     System.arraycopy(ready.array, 0, dest, off, n)
@@ -106,7 +119,7 @@ class PcmStream(context: Context, uri: Uri) : AudioSource, Closeable {
       }
     }
     val outIdx = codec.dequeueOutputBuffer(info, 10_000)
-    if (outIdx >= 0 || outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) watch.progressed()
+    if (outIdx >= 0 || outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) watch.restartClock()
     else if (watch.stalled()) { rebuildCodec(); return }
     when {
       outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
@@ -142,7 +155,9 @@ class PcmStream(context: Context, uri: Uri) : AudioSource, Closeable {
             if (fr >= skip) mono[count++] = sum / channels
           }
           if (count > 0) resampler.process(mono, count, ready)
-          decodedUntilUs = maxOf(decodedUntilUs, info.presentationTimeUs + frames * 1_000_000L / inRate)
+          val end = info.presentationTimeUs + frames * 1_000_000L / inRate
+          // Only audio past the last good point clears strikes, so a bad spot in a file can't retry forever.
+          if (end > decodedUntilUs) { decodedUntilUs = end; watch.progressed() }
         }
         codec.releaseOutputBuffer(outIdx, false)
         if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
