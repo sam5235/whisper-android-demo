@@ -106,7 +106,7 @@ export function JobScreen() {
       <MemoryChart series={job.pssSeries} />
 
       <Text style={styles.h2}>Transcript</Text>
-      <View style={{ flex: 1 }}><TranscriptList refreshKey={refreshKey} /></View>
+      <View style={{ flex: 1 }}><TranscriptList refreshKey={refreshKey} bookUri={job.status?.fileUri ?? null} /></View>
     </View>
   );
 }

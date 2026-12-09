@@ -9,5 +9,6 @@ export const colors = {
   accent: '#f97316',
   accentText: '#c2410c',
   line: '#e2e8f0',
+  highlight: '#fff7ed', // the line being played; accentText on it is 4.9:1, body 7.1:1
   danger: '#b91c1c',
 };
